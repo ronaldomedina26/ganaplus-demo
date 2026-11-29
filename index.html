@@ -70,37 +70,76 @@ refreshWallet.addEventListener('click',()=>{if(auth?.currentUser)loadCloudWallet
 const activityStatus=document.getElementById('activity-status');
 const refreshActivities=document.getElementById('refresh-activities');
 let activityRequest=0;
+
 async function loadCloudActivities(user){
   if(!user)return;
   const requestId=++activityRequest;
   refreshActivities.disabled=true;
-  activityStatus.textContent='Consultando actividad Bienvenida en Firestore…';
+  activityStatus.textContent='Consultando actividades en Firebase…';
   try{
-    const snapshot=await getDoc(doc(db,'activities','welcome'));
-    if(requestId!==activityRequest||auth?.currentUser?.uid!==user.uid)return;
-    if(!snapshot.exists()){
-      activityStatus.textContent='No se encontró activities/welcome. Se muestran actividades locales de prueba.';
-      return;
-    }
-    const a=snapshot.data();
-    if(typeof a.name!=='string'||!a.name.trim()||a.name.length>80||!Number.isSafeInteger(a.points)||a.points<0||a.points>10000||typeof a.active!=='boolean'){
-      activityStatus.textContent='Tipos: '+typeof a.name+' / '+typeof a.points+' / '+typeof a.active+'; puntos='+String(a.points);a
-      return;
-    }
-    const others=tasks.filter(t=>t.id!=='welcome');
-    if(a.active){
-      tasks=[{id:'welcome',icon:'🎁',name:a.name,desc:'Actividad cargada desde Firebase; los puntos se simulan solo en este dispositivo.',points:a.points,source:'firebase'},...others];
-      activityStatus.textContent='✅ Bienvenida cargada desde Firestore. Completarla solo suma puntos locales ficticios, NO puntos de la nube.';
-    }else{
-      tasks=others;
-      activityStatus.textContent='La actividad Bienvenida está desactivada en Firebase.';
-    }
+    const ids=['welcome','survey'];
+    const snapshots=await Promise.all(
+      ids.map(id=>getDoc(doc(db,'activities',id)))
+    );
+    if(requestId!==activityRequest||
+       auth?.currentUser?.uid!==user.uid)return;
+
+    const icons={welcome:'🎁',survey:'📝'};
+    const descriptions={
+      welcome:'Actividad de bienvenida de prueba',
+      survey:'Encuesta de demostración'
+    };
+    const local=tasks.filter(t=>!ids.includes(t.id));
+    const cloud=[];
+    const warnings=[];
+
+    snapshots.forEach((snap,i)=>{
+      const id=ids[i];
+      if(!snap.exists()){
+        warnings.push(id+' no existe');
+        return;
+      }
+      const a=snap.data();
+      if(typeof a.name!=='string'||
+         !a.name.trim()||
+         a.name.length>80||
+         !Number.isSafeInteger(a.points)||
+         a.points<0||
+         a.points>10000||
+         typeof a.active!=='boolean'){
+        warnings.push(id+' tiene campos inválidos');
+        return;
+      }
+      if(a.active){
+        cloud.push({
+          id,
+          icon:icons[id],
+          name:a.name,
+          desc:descriptions[id],
+          points:a.points,
+          source:'firebase'
+        });
+      }
+    });
+
+    tasks=[...cloud,...local];
     render();
+    activityStatus.textContent=
+      '✅ '+cloud.length+' actividades cargadas desde Firebase. '+
+      'Los puntos siguen siendo ficticios y locales.'+
+      (warnings.length?' Avisos: '+warnings.join(', '):'');
   }catch(error){
-    if(requestId!==activityRequest||auth?.currentUser?.uid!==user.uid)return;
-    activityStatus.textContent='No se pudo leer activities/welcome ('+(error.code||'error')+'). Revisa permisos de lectura. Actividades locales disponibles.';
-  }finally{if(requestId===activityRequest)refreshActivities.disabled=false;}
+    if(requestId!==activityRequest||
+       auth?.currentUser?.uid!==user.uid)return;
+    activityStatus.textContent=
+      'No se pudieron consultar las actividades ('+
+      (error.code||'error')+').';
+  }finally{
+    if(requestId===activityRequest)
+      refreshActivities.disabled=false;
+  }
 }
+
 refreshActivities.addEventListener('click',()=>{if(auth?.currentUser)loadCloudActivities(auth.currentUser)});
 
 
